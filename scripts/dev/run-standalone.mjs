@@ -22,18 +22,10 @@ const childEnv = withRuntimePortEnv(env, runtimePorts);
 // When it is set, we append --max-old-space-size last (V8 last-flag wins).
 // When it is unset and NODE_OPTIONS already pins the heap, keep NODE_OPTIONS
 // (#5238). Warn when both are set and the numbers disagree.
-const lowResourceMode = ["1", "true", "yes", "on"].includes(
-  String(childEnv.OMNIROUTE_LOW_RESOURCE_MODE || "")
-    .trim()
-    .toLowerCase()
+const maxOldSpaceMb = resolveMaxOldSpaceMb(
+  childEnv.OMNIROUTE_MEMORY_MB,
+  calibrateHeapFallbackMb(totalmem())
 );
-const defaultHeapMb = lowResourceMode
-  ? 256
-  : resolveMaxOldSpaceMb(
-      childEnv.OMNIROUTE_DEFAULT_MEMORY_MB,
-      calibrateHeapFallbackMb(totalmem())
-    );
-const maxOldSpaceMb = resolveMaxOldSpaceMb(childEnv.OMNIROUTE_MEMORY_MB, defaultHeapMb);
 warnConflictingHeapLimits(childEnv, maxOldSpaceMb);
 childEnv.NODE_OPTIONS = buildStandaloneNodeOptions(childEnv, maxOldSpaceMb);
 
