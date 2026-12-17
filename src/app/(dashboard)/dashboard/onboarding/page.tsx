@@ -257,10 +257,7 @@ export default function OnboardingWizard() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ requireLogin: false }),
         });
-        // #14296: this write used to be fire-and-forget, so a 401 from a
-        // Docker/NAT-forwarded install silently left requireLogin untouched
-        // and the wizard sailed on to setupComplete/dashboard anyway,
-        // reproducing the reported redirect loop. Surface it instead.
+        // Do not finish setup when the server rejects this security setting.
         if (!requireLoginRes.ok) {
           const data = await requireLoginRes.json().catch(() => ({}));
           setErrorMessage(data.error || t("connectionError"));
@@ -365,7 +362,7 @@ export default function OnboardingWizard() {
               onDismiss={() => setErrorMessage("")}
             >
               <p className="text-sm">{errorMessage}</p>
-          </Alert>
+            </Alert>
           )}
 
           {/* Step Content */}
