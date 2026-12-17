@@ -23,7 +23,7 @@ import {
 import { getNodeRuntimeSupport } from "@/shared/utils/nodeRuntimeSupport.ts";
 import { updateRequireLoginSchema } from "@/shared/validation/schemas";
 import { isValidationFailure, validateBody } from "@/shared/validation/helpers";
-import { getRequestPeerLocality } from "@/shared/utils/apiAuth";
+import { isHostOperatorRequest } from "@/server/auth/loginPeer";
 
 /**
  * 403 for API keys of any scope and `oma_` access tokens. Whoever sets the password owns the
@@ -215,7 +215,7 @@ export async function POST(request: Request) {
     // Hosted ingress and reverse proxies cannot prove that a first-run request is
     // coming from the machine itself. Allow remote setup without a terminal token,
     // but never let an unauthenticated remote caller disable management login.
-    const isRemoteFirstRun = writer.operator === null && getRequestPeerLocality(request) !== "loopback";
+    const isRemoteFirstRun = writer.operator === null && !isHostOperatorRequest(request);
     if (isRemoteFirstRun && (!password || requireLogin === false)) {
       return NextResponse.json(
         {
