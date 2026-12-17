@@ -216,7 +216,7 @@ export async function POST(request: Request) {
     // coming from the machine itself. Allow remote setup without a terminal token,
     // but never let an unauthenticated remote caller disable management login.
     const isRemoteFirstRun = writer.operator === null && !isHostOperatorRequest(request);
-    if (isRemoteFirstRun && (!password || requireLogin === false)) {
+    if (isRemoteFirstRun && (!password || requireLogin !== true)) {
       return NextResponse.json(
         {
           error:
