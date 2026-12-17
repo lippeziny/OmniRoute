@@ -81,8 +81,7 @@ test("a container bridge peer stays remote while the first-run password endpoint
   assert.equal(
     await apiAuth.isAuthRequired(onSettingsPatch),
     true,
-    "the setupComplete PATCH must stay auth-required for a non-loopback peer with no " +
-      "terminal token presented"
+    "general settings PATCH must stay auth-required for a non-loopback peer"
   );
   assert.equal(
     await apiAuth.isAuthRequired(onRequireLoginPost),
