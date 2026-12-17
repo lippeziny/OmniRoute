@@ -18,6 +18,7 @@ import { retryProbeIfTransient } from "./probeUtils";
 import fs from "fs";
 import { resolveWritableDataDir, getLegacyDotDataDir } from "../dataPaths";
 import { isNextBuildPhase } from "../buildPhase";
+import { isLowResourceMode } from "@/lib/env/backgroundServices";
 import { runMigrations } from "./migrationRunner";
 import { runDbHealthCheck, getPagerCorruption } from "./healthCheck";
 import { createManagedDbBackup as writeManagedDbBackup } from "./managedBackup";
@@ -1353,6 +1354,19 @@ export function getDbInstance(): SqliteDatabase {
       }
     } catch {
       // mmap_size is best-effort; not available in all runtimes (e.g. web)
+    }
+
+    // A 512MB container cannot afford the normal 64MB SQLite page cache plus
+    // in-memory temp tables and a 256MB mmap window. In low-resource mode cap
+    // the connection-local SQLite working set; the database file and its data
+    // remain unchanged. Temp work may use disk and therefore be slower.
+    if (isLowResourceMode()) {
+      db.pragma("cache_size = -8192");
+      db.pragma("temp_store = FILE");
+      db.pragma("mmap_size = 16777216");
+      console.log(
+        "[DB] Low-resource profile: cache_size=8MiB, temp_store=FILE, mmap_size=16MiB"
+      );
     }
 
     offloadLegacyCallLogDetails(db);
