@@ -105,7 +105,11 @@ test("remote first-run setup sets a password and leaves management login enabled
   const settings = await settingsDb.getSettings();
   assert.equal(settings.requireLogin, true);
   assert.notEqual(settings.password, password);
-  assert.equal(await managementPassword.verifyManagementPassword(password, settings.password), true);
+  assert.equal(typeof settings.password, "string");
+  assert.equal(
+    await managementPassword.verifyManagementPassword(password, settings.password as string),
+    true
+  );
 
   assert.equal(
     await apiAuth.isAuthRequired(stampedRequest("/dashboard", "GET", REMOTE_PEER)),
