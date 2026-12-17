@@ -4,30 +4,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-// #14296 — SYMPTOM guard: Docker's default bridge networking (`-p PORT:PORT`)
-// does NOT preserve the browser's 127.0.0.1 source address for the connection
-// as seen *inside* the container — the peer the app's custom Node server
-// actually observes is the docker0 bridge gateway address (typically
-// 172.17.0.1 on Linux, or an equivalent private-range relay address under
-// Docker Desktop for Mac's VM networking). This is well-documented Docker
-// behavior (see e.g. https://pythonspeed.com/articles/docker-connection-refused/
-// and https://github.com/qoomon/docker-host) and was the original repro that
-// `/triage-fix-bugs` proved RED — but the fix it pointed at (treat the docker0
-// gateway peer as loopback) was REJECTED by the owner (2026-09-21): with
-// `-p 20128:20128`, that peer is indistinguishable from any other client of
-// the published port, so calling it "loopback" would open the fresh-install
-// bootstrap window (and the LOCAL_ONLY spawn-capable route tier, Hard Rules
-// #15/#17) to the whole internet.
-//
-// This file now guards the OPPOSITE assertion: the docker0-gateway peer must
-// NEVER classify as loopback, on `/dashboard` (unaffected by #14296's actual
-// fix — proves the peer truly isn't loopback) or on the onboarding bootstrap
-// writes (which #14296 fixes by way of a one-shot token — see
-// tests/unit/docker-bootstrap-token-14296.test.ts — but which must still
-// require SOMETHING when no token is presented). A regression here — this
-// test going red because `isAuthRequired` started returning `false` for a
-// gateway peer with no token — means someone reintroduced the rejected
-// "gateway = loopback" fix.
+// A container bridge / hosted-ingress peer must never be reclassified as
+// loopback. The narrow first-run password endpoint is available remotely;
+// its route handler requires a password and keeps management login enabled.
+// Other onboarding writes and spawn-capable local-only routes stay protected.
 
 const TEST_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "omniroute-docker-loopback-"));
 process.env.DATA_DIR = TEST_DATA_DIR;
@@ -70,7 +50,7 @@ test.after(() => {
   delete process.env.OMNIROUTE_PEER_STAMP_TOKEN;
 });
 
-test("#14296: the docker0/bridge-gateway peer must NEVER classify as loopback — it stays auth-required without a valid bootstrap token", async () => {
+test("a container bridge peer stays remote while the first-run password endpoint is reachable", async () => {
   await updateSettings({ requireLogin: true, password: "" });
 
   const dockerGatewayPeer = "172.17.0.1";
@@ -101,13 +81,11 @@ test("#14296: the docker0/bridge-gateway peer must NEVER classify as loopback �
   assert.equal(
     await apiAuth.isAuthRequired(onSettingsPatch),
     true,
-    "the setupComplete PATCH must stay auth-required for a non-loopback peer with no " +
-      "bootstrap token presented"
+    "general settings PATCH must stay auth-required for a non-loopback peer"
   );
   assert.equal(
     await apiAuth.isAuthRequired(onRequireLoginPost),
-    true,
-    "the require-login POST must stay auth-required for a non-loopback peer with no " +
-      "bootstrap token presented (GHSA-7pq4-8pvv-rx7r)"
+    false,
+    "the first-run password endpoint must be reachable without a terminal token"
   );
 });

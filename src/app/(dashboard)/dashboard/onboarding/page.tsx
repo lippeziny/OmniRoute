@@ -56,12 +56,6 @@ export default function OnboardingWizard() {
   // confirms it; replacing it needs the current password, which Settings asks for.
   const [passwordAlreadySet, setPasswordAlreadySet] = useState(false);
 
-  // #14296: fresh Docker/NAT-forwarded installs (peer isn't 127.0.0.1) hit a
-  // 401 on the bootstrap writes below until the operator supplies the
-  // one-shot token the server printed to its log.
-  const [bootstrapToken, setBootstrapToken] = useState("");
-  const [needsBootstrapToken, setNeedsBootstrapToken] = useState(false);
-
   // Provider step state
   const [selectedProvider, setSelectedProvider] = useState(null);
   const [providerUrl, setProviderUrl] = useState("");
@@ -129,23 +123,6 @@ export default function OnboardingWizard() {
 
   const [errorMessage, setErrorMessage] = useState("");
 
-  // #14296: attach the operator-supplied bootstrap token when we have one —
-  // required only for a non-loopback (e.g. Docker/NAT-forwarded) caller
-  // completing a fresh install; a no-op header on every other install.
-  const bootstrapHeaders = (base: Record<string, string> = {}) =>
-    bootstrapToken ? { ...base, "x-omniroute-bootstrap-token": bootstrapToken } : base;
-
-  // Returns true when the caller should stop (a bootstrap-token prompt was
-  // shown), false when the response was a "real" failure to report normally.
-  const handleBootstrapAuthFailure = (res: Response): boolean => {
-    if (res.status === 401 && !bootstrapToken) {
-      setNeedsBootstrapToken(true);
-      setErrorMessage(t("bootstrapTokenHelp"));
-      return true;
-    }
-    return false;
-  };
-
   /**
    * Security step submit: set the first management password and sign in, or, when skipping,
    * turn the login requirement off. Marks the password as set once the write succeeds.
@@ -158,11 +135,12 @@ export default function OnboardingWizard() {
       try {
         const res = await fetch("/api/settings/require-login", {
           method: "POST",
-          headers: bootstrapHeaders({ "Content-Type": "application/json" }),
+          headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ requireLogin: false }),
         });
         if (!res.ok) {
-          if (!handleBootstrapAuthFailure(res)) setErrorMessage(t("failedSetPassword"));
+          const data = await res.json().catch(() => ({}));
+          setErrorMessage(data.error || t("failedSetPassword"));
           return;
         }
       } catch {
@@ -176,11 +154,10 @@ export default function OnboardingWizard() {
     try {
       const res = await fetch("/api/settings/require-login", {
         method: "POST",
-        headers: bootstrapHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ requireLogin: true, password }),
       });
       if (!res.ok) {
-        if (handleBootstrapAuthFailure(res)) return;
         const data = await res.json().catch(() => ({}));
         setErrorMessage(data.error || t("failedSetPassword"));
         return;
@@ -277,24 +254,25 @@ export default function OnboardingWizard() {
       if (!settings.hasPassword) {
         const requireLoginRes = await fetch("/api/settings/require-login", {
           method: "POST",
-          headers: bootstrapHeaders({ "Content-Type": "application/json" }),
+          headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ requireLogin: false }),
         });
-        // #14296: this write used to be fire-and-forget, so a 401 from a
-        // Docker/NAT-forwarded install silently left requireLogin untouched
-        // and the wizard sailed on to setupComplete/dashboard anyway,
-        // reproducing the reported redirect loop. Surface it instead.
-        if (!requireLoginRes.ok && handleBootstrapAuthFailure(requireLoginRes)) return;
+        // Do not finish setup when the server rejects this security setting.
+        if (!requireLoginRes.ok) {
+          const data = await requireLoginRes.json().catch(() => ({}));
+          setErrorMessage(data.error || t("connectionError"));
+          return;
+        }
       }
 
       const patchRes = await fetch("/api/settings", {
         method: "PATCH",
-        headers: bootstrapHeaders({ "Content-Type": "application/json" }),
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ setupComplete: true }),
       });
       if (!patchRes.ok) {
-        if (handleBootstrapAuthFailure(patchRes)) return;
-        setErrorMessage(t("connectionError"));
+        const data = await patchRes.json().catch(() => ({}));
+        setErrorMessage(data.error || t("connectionError"));
         return;
       }
     } catch {
@@ -374,10 +352,8 @@ export default function OnboardingWizard() {
             )}
           </div>
 
-          {/* #14296: fresh-install bootstrap token prompt + generic errors —
-              rendered above the step content so it applies regardless of
-              which step's write actually failed (security step or the
-              Finish/Skip-wizard buttons). */}
+          {/* Setup errors are shown above the step content, regardless of which
+              onboarding step failed. */}
           {errorMessage && (
             <Alert
               variant="warning"
@@ -386,24 +362,6 @@ export default function OnboardingWizard() {
               onDismiss={() => setErrorMessage("")}
             >
               <p className="text-sm">{errorMessage}</p>
-              {needsBootstrapToken && (
-                <div className="mt-3 space-y-2">
-                  <Input
-                    type="text"
-                    placeholder={t("bootstrapTokenLabel")}
-                    aria-label={t("bootstrapTokenLabel")}
-                    value={bootstrapToken}
-                    onChange={(e) => setBootstrapToken(e.target.value)}
-                  />
-                  <Button
-                    variant="primary"
-                    onClick={isLastStep ? handleFinish : handleSetPassword}
-                    disabled={!bootstrapToken}
-                  >
-                    {t("retry")}
-                  </Button>
-                </div>
-              )}
             </Alert>
           )}
 
