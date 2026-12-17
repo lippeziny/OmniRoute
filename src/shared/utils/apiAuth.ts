@@ -7,11 +7,9 @@
  * @module shared/utils/apiAuth
  */
 
-import { getOrCreateBootstrapToken, peekBootstrapToken } from "@/lib/auth/bootstrapToken";
 import { getCachedSettings } from "@/lib/db/readCache";
 import {
   AUTHZ_HEADER_PEER_LOCALITY,
-  BOOTSTRAP_TOKEN_HEADER,
   PEER_IP_HEADER,
   VIA_PROXY_HEADER,
 } from "@/server/authz/headers";
@@ -98,47 +96,6 @@ function getRequestPathname(request: RequestLike | Request | null | undefined): 
 
 function isOnboardingBootstrapPath(pathname: string | null): boolean {
   return pathname === "/dashboard/onboarding";
-}
-
-function isRequireLoginBootstrapWritePath(pathname: string | null, method: string): boolean {
-  return pathname === "/api/settings/require-login" && method.toUpperCase() === "POST";
-}
-
-/**
- * #14296: a non-loopback caller (typically a Docker/NAT-forwarded local
- * operator — see docs at the top of bootstrapToken.ts) may still complete
- * the fresh-install bootstrap window by presenting the one-shot token
- * printed to the process log. Never widens `isLoopbackRequest` itself —
- * this is an alternate proof checked only for the require-login bootstrap
- * write above, and only a non-mutating peek (the route handler consumes/
- * invalidates the token once the write actually succeeds).
- */
-function hasBootstrapToken(request: RequestLike | Request | null | undefined): boolean {
-  const header = getHeaderValue(request, BOOTSTRAP_TOKEN_HEADER);
-  return peekBootstrapToken(header);
-}
-
-/**
- * #14296: resolves whether the onboarding bootstrap write (require-login
- * POST) should stay open for this request.
- * Extracted out of isAuthRequired() to keep that function's branching flat —
- * this helper owns the loopback-or-token decision on its own.
- *
- * A loopback caller is always exempt. A non-loopback caller (e.g. a
- * Docker/NAT-forwarded local operator) is exempt ONLY with a valid one-shot
- * bootstrap token; otherwise a token is minted/announced to the process log
- * and auth stays required.
- */
-function isBootstrapWriteExempt(
-  request: RequestLike | Request | null | undefined,
-  loopback: boolean
-): boolean {
-  if (loopback) return true;
-  if (hasBootstrapToken(request)) return true;
-  // No (or a stale/consumed) token — mint/announce one so an operator
-  // watching the log can retrieve it, and keep requiring auth.
-  getOrCreateBootstrapToken();
-  return false;
 }
 
 function getRequestMethod(request: RequestLike | Request | null | undefined): string {
@@ -519,29 +476,15 @@ export async function isAuthRequired(
         return false;
       }
 
-      const loopback = options?.loopback ?? isLoopbackRequest(request);
-
-      // The first-password write is the switch that disarms every other guard
-      // (requireLogin=false makes isAuthenticated() true everywhere), so it is
-      // the one bootstrap path that MUST honour the loopback constraint — it
-      // used to be an unconditional `return false`, open to any network peer
-      // during the window (GHSA-7pq4-8pvv-rx7r). It stays open for the local
-      // operator even after onboarding completed without a password.
-      //
-      // #14296: a non-loopback caller here is NOT automatically the remote
-      // attacker GHSA-7pq4-8pvv-rx7r closed — it may be a Docker/NAT-forwarded
-      // local operator whose peer is the docker0 bridge gateway, never
-      // 127.0.0.1. Owner decision: never reclassify that peer as loopback
-      // (it is indistinguishable from any other client of the published
-      // port); instead accept the one-shot bootstrap token printed to the
-      // process log as an alternate proof for this write only. The general
-      // `PATCH /api/settings` is deliberately NOT token-reachable: it accepts
-      // any settings key, and the wizard never needs it — the skip-password
-      // path writes requireLogin=false first (auth then off install-wide by
-      // design, #574) and the password path logs in and carries a session.
-      if (isRequireLoginBootstrapWritePath(pathname, method)) {
-        return !isBootstrapWriteExempt(request, loopback);
+      // The first-run password endpoint is narrowly reachable without an existing
+      // credential so an operator can complete setup through hosted ingress/reverse
+      // proxies. Its route handler requires remote callers to set a password and keep
+      // management login enabled. Every other route retains the locality gate below.
+      if (pathname === "/api/settings/require-login" && method.toUpperCase() === "POST") {
+        return false;
       }
+
+      const loopback = options?.loopback ?? isLoopbackRequest(request);
 
       return settings.setupComplete === true || !loopback;
     }
