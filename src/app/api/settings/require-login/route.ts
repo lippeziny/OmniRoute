@@ -9,14 +9,12 @@ import {
   hashManagementPassword,
   verifyManagementPassword,
 } from "@/lib/auth/managementPassword";
-import { consumeBootstrapToken } from "@/lib/auth/bootstrapToken";
 import { createErrorResponse } from "@/lib/api/errorResponse";
 import {
   requireOperatorCredential,
   type OperatorCredentialKind,
 } from "@/lib/api/operatorCredential";
 import { deriveSettingsAuditActor, emitSettingsFailureAudit } from "@/lib/api/settingsAudit";
-import { BOOTSTRAP_TOKEN_HEADER } from "@/server/authz/headers";
 import {
   getDashboardJwtSecret,
   verifyDashboardSessionToken,
@@ -25,6 +23,7 @@ import {
 import { getNodeRuntimeSupport } from "@/shared/utils/nodeRuntimeSupport.ts";
 import { updateRequireLoginSchema } from "@/shared/validation/schemas";
 import { isValidationFailure, validateBody } from "@/shared/validation/helpers";
+import { getRequestPeerLocality } from "@/shared/utils/apiAuth";
 
 /**
  * 403 for API keys of any scope and `oma_` access tokens. Whoever sets the password owns the
@@ -213,6 +212,20 @@ export async function POST(request: Request) {
     const body = validation.data;
     const { requireLogin, password, currentPassword } = body;
 
+    // Hosted ingress and reverse proxies cannot prove that a first-run request is
+    // coming from the machine itself. Allow remote setup without a terminal token,
+    // but never let an unauthenticated remote caller disable management login.
+    const isRemoteFirstRun = writer.operator === null && getRequestPeerLocality(request) !== "loopback";
+    if (isRemoteFirstRun && (!password || requireLogin === false)) {
+      return NextResponse.json(
+        {
+          error:
+            "Remote first-run setup must set a management password and keep login enabled.",
+        },
+        { status: 403 }
+      );
+    }
+
     if (password) {
       const denied = await rejectPasswordChangeWithoutReauth(
         request,
@@ -235,10 +248,6 @@ export async function POST(request: Request) {
     }
 
     await updateSettings(updates);
-    // #14296: one-shot — a Docker/NAT-forwarded operator that authenticated
-    // this write via the bootstrap token cannot replay it for a second write.
-    // A no-op when the header is absent or stale (never matches).
-    consumeBootstrapToken(request.headers.get(BOOTSTRAP_TOKEN_HEADER));
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error("[API] Error updating require-login settings:", error);
