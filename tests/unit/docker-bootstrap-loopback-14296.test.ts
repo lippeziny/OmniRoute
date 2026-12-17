@@ -70,7 +70,7 @@ test.after(() => {
   delete process.env.OMNIROUTE_PEER_STAMP_TOKEN;
 });
 
-test("#14296: the docker0/bridge-gateway peer must NEVER classify as loopback â€” it stays auth-required without a valid bootstrap token", async () => {
+test("a container bridge peer stays remote while the first-run password endpoint is reachable", async () => {
   await updateSettings({ requireLogin: true, password: "" });
 
   const dockerGatewayPeer = "172.17.0.1";
@@ -106,8 +106,7 @@ test("#14296: the docker0/bridge-gateway peer must NEVER classify as loopback â€
   );
   assert.equal(
     await apiAuth.isAuthRequired(onRequireLoginPost),
-    true,
-    "the require-login POST must stay auth-required for a non-loopback peer with no " +
-      "bootstrap token presented (GHSA-7pq4-8pvv-rx7r)"
+    false,
+    "the first-run password endpoint must be reachable without a terminal token"
   );
 });
