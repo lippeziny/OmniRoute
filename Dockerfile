@@ -261,12 +261,14 @@ LABEL org.opencontainers.image.title="omniroute" \
 ENV NODE_ENV=production
 ENV PORT=20128
 ENV HOSTNAME=0.0.0.0
-# Normal runtime heap default. The standalone launcher selects 1024MB on a
-# regular container and 256MB automatically when OMNIROUTE_LOW_RESOURCE_MODE=1.
-# An explicit OMNIROUTE_MEMORY_MB always takes precedence over either default.
-# Set OMNIROUTE_MEMORY_MB=2048 (or higher) only when the container has enough RAM
-# for large fusion-combo panels (see open-sse/services/fusion.ts::FUSION_DEFAULTS).
-ENV OMNIROUTE_DEFAULT_MEMORY_MB=1024
+# Runtime heap ceiling. 1024MB is enough for normal traffic but can be tight
+# for large fusion-combo panels (many models fanned out in parallel, each
+# response buffered in full — see open-sse/services/fusion.ts::FUSION_DEFAULTS
+# .maxPanel, issue #1905). Override at `docker run` time with
+# `-e OMNIROUTE_MEMORY_MB=2048` (or higher) if you raise fusionTuning.maxPanel
+# above the default cap.
+ENV OMNIROUTE_MEMORY_MB=1024
+ENV NODE_OPTIONS="--max-old-space-size=${OMNIROUTE_MEMORY_MB}"
 
 # Data directory inside Docker — must match the volume mount in docker-compose.yml
 ENV DATA_DIR=/app/data
