@@ -41,14 +41,15 @@ function stampedRequest(
   pathname: string,
   method: string,
   peerIp: string,
-  body?: Record<string, unknown>
+  body?: Record<string, unknown>,
+  hostname = "omniroute.example.com"
 ): Request {
   const headers = new Headers({
     [PEER_IP_HEADER]: `${PEER_STAMP_TOKEN}|${peerIp}`,
     [VIA_PROXY_HEADER]: `${PEER_STAMP_TOKEN}|0`,
     "content-type": "application/json",
   });
-  return new Request(`https://omniroute.example.com${pathname}`, {
+  return new Request(`http://${hostname}${pathname}`, {
     method,
     headers,
     ...(body ? { body: JSON.stringify(body) } : {}),
@@ -132,7 +133,7 @@ test("a real loopback operator can still choose to skip password setup", async (
   const response = await loginSettingsRoute.POST(
     stampedRequest("/api/settings/require-login", "POST", "127.0.0.1", {
       requireLogin: false,
-    })
+    }, "localhost")
   );
 
   assert.equal(response.status, 200);
