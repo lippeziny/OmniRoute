@@ -47,6 +47,8 @@ function runLauncher(envOverrides, { simulatedRamBytes = 8 * GiB } = {}) {
     );
     const env = { ...process.env };
     delete env.OMNIROUTE_MEMORY_MB;
+    delete env.OMNIROUTE_DEFAULT_MEMORY_MB;
+    delete env.OMNIROUTE_LOW_RESOURCE_MODE;
     delete env.NODE_OPTIONS;
     Object.assign(env, { DATA_DIR: join(dir, "data") }, envOverrides);
     const result = spawnSync(
@@ -99,12 +101,28 @@ test("#16343 guard: unset OMNIROUTE_MEMORY_MB keeps an existing NODE_OPTIONS hea
   assert.doesNotMatch(run.stderr, /heap limit conflict/);
 });
 
-test("#16343 guard: stock Docker env (both knobs = 1024) stays 1024 with no warning", () => {
-  const run = runLauncher({
-    OMNIROUTE_MEMORY_MB: "1024",
-    NODE_OPTIONS: "--max-old-space-size=1024",
-  });
+test("Docker image default stays at 1024MB in normal mode", () => {
+  const run = runLauncher({ OMNIROUTE_DEFAULT_MEMORY_MB: "1024" });
   assert.equal(run.effectiveMb, 1024, `NODE_OPTIONS=${run.nodeOptions}`);
+  assert.doesNotMatch(run.stderr, /heap limit conflict/);
+});
+
+test("low-resource mode automatically lowers the Docker heap default to 256MB", () => {
+  const run = runLauncher({
+    OMNIROUTE_DEFAULT_MEMORY_MB: "1024",
+    OMNIROUTE_LOW_RESOURCE_MODE: "1",
+  });
+  assert.equal(run.effectiveMb, 256, `NODE_OPTIONS=${run.nodeOptions}`);
+  assert.doesNotMatch(run.stderr, /heap limit conflict/);
+});
+
+test("explicit OMNIROUTE_MEMORY_MB overrides the low-resource default", () => {
+  const run = runLauncher({
+    OMNIROUTE_DEFAULT_MEMORY_MB: "1024",
+    OMNIROUTE_LOW_RESOURCE_MODE: "1",
+    OMNIROUTE_MEMORY_MB: "320",
+  });
+  assert.equal(run.effectiveMb, 320, `NODE_OPTIONS=${run.nodeOptions}`);
   assert.doesNotMatch(run.stderr, /heap limit conflict/);
 });
 
